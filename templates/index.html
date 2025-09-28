@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Трекер расстояния</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        button { padding: 10px 20px; margin: 5px; font-size: 16px; }
+        .stats { background: #f0f0f0; padding: 20px; margin: 20px 0; }
+        .stat { margin: 10px 0; font-size: 18px; }
+    </style>
+</head>
+<body>
+    <h1>Трекер расстояния и скорости</h1>
+    
+    <div>
+        <button id="startBtn">Старт</button>
+        <button id="stopBtn">Стоп</button>
+        <button id="resetBtn">Сброс</button>
+        <button id="testBtn">Тест</button>
+    </div>
+    
+    <div class="stats">
+        <div class="stat">Расстояние: <span id="distance">0.00</span> км</div>
+        <div class="stat">Время: <span id="time">0</span> сек</div>
+        <div class="stat">Средняя скорость: <span id="avgSpeed">0.00</span> км/ч</div>
+    </div>
+    
+    <div id="status">Готов к работе</div>
+
+    <script>
+        const socket = io();
+        
+        // Элементы страницы
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const testBtn = document.getElementById('testBtn');
+        const distanceEl = document.getElementById('distance');
+        const timeEl = document.getElementById('time');
+        const avgSpeedEl = document.getElementById('avgSpeed');
+        const statusEl = document.getElementById('status');
+        
+        let isTracking = false;
+        let watchId = null;
+        let testInterval = null;
+        
+        // Обработчики кнопок
+        startBtn.onclick = function() {
+            if (isTracking) return;
+            
+            isTracking = true;
+            socket.emit('start');
+            
+            // Запускаем GPS
+            if (navigator.geolocation) {
+                watchId = navigator.geolocation.watchPosition(
+                    function(position) {
+                        socket.emit('location', {
+                            lat: position.coords.latitude,
+                            lon: position.coords.longitude
+                        });
+                    },
+                    function(error) {
+                        statusEl.textContent = 'Ошибка GPS: ' + error.message;
+                    }
+                );
+            } else {
+                statusEl.textContent = 'GPS не поддерживается';
+            }
+        };
+        
+        stopBtn.onclick = function() {
+            if (!isTracking) return;
+            
+            isTracking = false;
+            if (watchId) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+            if (testInterval) {
+                clearInterval(testInterval);
+                testInterval = null;
+            }
+            socket.emit('stop');
+        };
+        
+        resetBtn.onclick = function() {
+            stopBtn.onclick();
+            socket.emit('reset');
+            distanceEl.textContent = '0.00';
+            timeEl.textContent = '0';
+            avgSpeedEl.textContent = '0.00';
+        };
+        
+        testBtn.onclick = function() {
+            if (!isTracking) return;
+            
+            if (testInterval) {
+                clearInterval(testInterval);
+            }
+            
+            socket.emit('reset');
+            
+            socket.emit('start');
+            
+            let lat = 55.7539;
+            let lon = 37.6208;
+            let step = 0;
+            
+            testInterval = setInterval(function() {
+                if (!isTracking) {
+                    clearInterval(testInterval);
+                    return;
+                }
+                
+                // Реалистичное движение пешехода 
+                let speed = 0.00001; 
+                let angle = step * 0.05; 
+                
+                lat += Math.sin(angle) * speed;
+                lon += Math.cos(angle) * speed;
+                step++;
+                
+                socket.emit('location', { lat: lat, lon: lon });
+            }, 1000);
+        };
+        
+
+        setInterval(function() {
+            if (isTracking) {
+                socket.emit('get_stats');
+            }
+        }, 1000);
+        
+        // Обработчики событий от сервера
+        socket.on('status', function(message) {
+            statusEl.textContent = message;
+        });
+        
+        socket.on('update', function(data) {
+            distanceEl.textContent = data.distance;
+            timeEl.textContent = data.time;
+            avgSpeedEl.textContent = data.avg_speed;
+        });
+    </script>
+</body>
+</html>
+
+
